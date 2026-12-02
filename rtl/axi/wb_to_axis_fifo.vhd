@@ -117,184 +117,130 @@ architecture rtl of wb_to_axis_fifo is
 begin
 
 	-- =========================================================================
-	-- 1. FIFO Occupancy Flags and Head Peek
-	-- =========================================================================
-	tx_empty <= '1' when tx_count = 0 else '0';
-	tx_full  <= '1' when tx_count = to_unsigned(FIFO_DEPTH, tx_count'length) else '0';
-	tx_head  <= tx_mem(to_integer(tx_rd_ptr));
+    -- 1. Status Register (FIFO_SR, +0x0C) Assembly
+    -- =========================================================================
+    fifo_sr(0)            <= tx_empty;
+    fifo_sr(1)            <= tx_full;
+    fifo_sr(2)            <= rx_empty;
+    fifo_sr(3)            <= rx_full;
+    fifo_sr(4)            <= rx_dout(DATA_WIDTH) when rx_empty = '0' else '0';
+    fifo_sr(7 downto 5)   <= (others => '0');
+    fifo_sr(19 downto 8)  <= std_logic_vector(resize(unsigned(tx_count), 12));
+    fifo_sr(31 downto 20) <= std_logic_vector(resize(unsigned(rx_count), 12));
 
-	rx_empty <= '1' when rx_count = 0 else '0';
-	rx_full  <= '1' when rx_count = to_unsigned(FIFO_DEPTH, rx_count'length) else '0';
-	rx_head  <= rx_mem(to_integer(rx_rd_ptr));
+    -- =========================================================================
+    -- 2. Wishbone B4 Slave Decoding
+    -- =========================================================================
+    wb_valid   <= wb_cyc_in and wb_stb_in and (not wb_ack_reg);
+    wb_reg_sel <= wb_adr_in(4 downto 2);
 
-	-- =========================================================================
-	-- 2. Status Register (FIFO_SR, +0x0C)
-	-- =========================================================================
-	fifo_sr(0)            <= tx_empty;
-	fifo_sr(1)            <= tx_full;
-	fifo_sr(2)            <= rx_empty;
-	fifo_sr(3)            <= rx_full;
-	fifo_sr(4)            <= rx_head(DATA_WIDTH) when rx_empty = '0' else '0';
-	fifo_sr(7 downto 5)   <= (others => '0');
-	fifo_sr(19 downto 8)  <= std_logic_vector(resize(tx_count, 12));
-	fifo_sr(31 downto 20) <= std_logic_vector(resize(rx_count, 12));
+    wb_ack_out <= wb_ack_reg;
+    wb_dat_out <= wb_rdata_reg;
 
-	-- =========================================================================
-	-- 3. Wishbone B4 Slave Decoding
-	-- =========================================================================
-	wb_valid   <= wb_cyc_in and wb_stb_in and (not wb_ack_reg);
-	wb_reg_sel <= wb_adr_in(4 downto 2);
+    -- TX push on write to +0x00 (FIFO_TX_DATA, TLAST='0') or +0x04 (FIFO_TX_LAST, TLAST='1')
+    tx_push <= '1' when (wb_valid = '1' and wb_we_in = '1' and
+                            (wb_reg_sel = "000" or wb_reg_sel = "001")) else '0';
 
-	wb_ack_out <= wb_ack_reg;
-	wb_dat_out <= wb_rdata_reg;
+    tx_din  <= ('1' & wb_dat_in) when wb_reg_sel = "001" else
+                ('0' & wb_dat_in);
 
-	-- TX push on write to +0x00 (FIFO_TX_DATA, TLAST='0') or +0x04 (FIFO_TX_LAST, TLAST='1')
-	tx_push <= '1' when (wb_valid = '1' and wb_we_in = '1' and
-						 (wb_reg_sel = "000" or wb_reg_sel = "001")) else '0';
+    -- RX pop on read from +0x08 (FIFO_RX_DATA)
+    rx_pop  <= '1' when (wb_valid = '1' and wb_we_in = '0' and
+                            wb_reg_sel = "010") else '0';
 
-	tx_din  <= ('1' & wb_dat_in) when wb_reg_sel = "001" else
-			   ('0' & wb_dat_in);
+    -- Auto-clearing 1-cycle flush pulses on write to +0x10 (FIFO_CR)
+    tx_flush <= wb_dat_in(0) when (wb_valid = '1' and wb_we_in = '1' and wb_reg_sel = "100") else '0';
+    rx_flush <= wb_dat_in(1) when (wb_valid = '1' and wb_we_in = '1' and wb_reg_sel = "100") else '0';
 
-	-- RX pop on read from +0x08 (FIFO_RX_DATA)
-	rx_pop  <= '1' when (wb_valid = '1' and wb_we_in = '0' and
-						 wb_reg_sel = "010") else '0';
+    wb_proc : process(clk)
+    begin
+        if rising_edge(clk) then                                                                                                                                                                             
+            if reset = '1' then                                                                                                                                                                              
+                wb_ack_reg   <= '0';                                                                                                                                                                         
+                wb_rdata_reg <= (others => '0');                                                                                                                                                             
+            else                                                                                                                                                                                             
+                wb_ack_reg <= '0';                                                                                                                                                                           
 
-	-- Auto-clearing 1-cycle flush pulses on write to +0x10 (FIFO_CR)
-	tx_flush <= wb_dat_in(0) when (wb_valid = '1' and wb_we_in = '1' and wb_reg_sel = "100") else '0';
-	rx_flush <= wb_dat_in(1) when (wb_valid = '1' and wb_we_in = '1' and wb_reg_sel = "100") else '0';
+                if wb_valid = '1' then                                                                                                                                                                       
+                    wb_ack_reg <= '1';                                                                                                                                                                       
 
-	wb_proc : process(clk)
-	begin
-		if rising_edge(clk) then
-			if reset = '1' then
-				wb_ack_reg   <= '0';
-				wb_rdata_reg <= (others => '0');
-			else
-				wb_ack_reg <= '0';
+                    if wb_we_in = '0' then                                                                                                                                                                   
+                        case wb_reg_sel is                                                                                                                                                                   
+                            when "010" => -- +0x08: FIFO_RX_DATA                                                                                                                                             
+                                if rx_empty = '0' then                                                                                                                                                       
+                                    wb_rdata_reg <= rx_dout(DATA_WIDTH-1 downto 0);                                                                                                                          
+                                else                                                                                                                                                                         
+                                    wb_rdata_reg <= (others => '0');                                                                                                                                         
+                                end if;                                                                                                                                                                      
 
-				if wb_valid = '1' then
-					wb_ack_reg <= '1';
+                            when "011" => -- +0x0C: FIFO_SR                                                                                                                                                  
+                                wb_rdata_reg <= fifo_sr;                                                                                                                                                     
 
-					if wb_we_in = '0' then
-						case wb_reg_sel is
-							when "010" => -- +0x08: FIFO_RX_DATA
-								if rx_empty = '0' then
-									wb_rdata_reg <= rx_head(DATA_WIDTH-1 downto 0);
-								else
-									wb_rdata_reg <= (others => '0');
-								end if;
+                            when others =>                                                                                                                                                                   
+                                wb_rdata_reg <= (others => '0');                                                                                                                                             
+                        end case;                                                                                                                                                                            
+                    end if;                                                                                                                                                                                  
+                end if;                                                                                                                                                                                      
+            end if;                                                                                                                                                                                          
+        end if;                                                                                                                                                                                              
+    end process wb_proc;
 
-							when "011" => -- +0x0C: FIFO_SR
-								wb_rdata_reg <= fifo_sr;
+    -- =========================================================================
+    -- 3. AXI4-Stream Master Interface (TX FIFO -> Accelerator)
+    -- =========================================================================
+    m_axis_tvalid_int <= (not tx_empty) and (not reset);
+    m_axis_tvalid     <= m_axis_tvalid_int;
+    m_axis_tdata      <= tx_dout(DATA_WIDTH-1 downto 0);
+    m_axis_tlast      <= tx_dout(DATA_WIDTH);
 
-							when others =>
-								wb_rdata_reg <= (others => '0');
-						end case;
-					end if;
-				end if;
-			end if;
-		end if;
-	end process wb_proc;
+    tx_pop <= m_axis_tvalid_int and m_axis_tready;
 
-	-- =========================================================================
-	-- 4. AXI4-Stream Master Interface (TX FIFO -> Accelerator)
-	-- =========================================================================
-	m_axis_tvalid_int <= (not tx_empty) and (not reset);
-	m_axis_tvalid     <= m_axis_tvalid_int;
-	m_axis_tdata      <= tx_head(DATA_WIDTH-1 downto 0) when tx_empty = '0' else (others => '0');
-	m_axis_tlast      <= tx_head(DATA_WIDTH)            when tx_empty = '0' else '0';
+    -- =========================================================================
+    -- 4. AXI4-Stream Slave Interface (Accelerator -> RX FIFO)
+    -- =========================================================================
+    s_axis_tready_int <= (not rx_full) and (not reset);
+    s_axis_tready     <= s_axis_tready_int;
 
-	tx_pop <= m_axis_tvalid_int and m_axis_tready;
+    rx_push <= s_axis_tvalid and s_axis_tready_int;
+    rx_din  <= s_axis_tlast & s_axis_tdata;
 
-	-- =========================================================================
-	-- 5. AXI4-Stream Slave Interface (Accelerator -> RX FIFO)
-	-- =========================================================================
-	s_axis_tready_int <= (not rx_full) and (not reset);
-	s_axis_tready     <= s_axis_tready_int;
+    -- =========================================================================
+    -- 5. TX and RX FIFO Instances
+    -- =========================================================================
+    tx_fifo : entity work.sync_fifo
+        generic map (
+            DATA_WIDTH => FIFO_WIDTH,
+            DEPTH_LOG2 => FIFO_DEPTH_LOG2
+        )
+        port map (
+            clk     => clk,
+            reset   => reset,
+            flush   => tx_flush,
+            wr_en   => tx_push,
+            wr_data => tx_din,
+            rd_en   => tx_pop,
+            rd_data => tx_dout,
+            empty   => tx_empty,
+            full    => tx_full,
+            count   => tx_count
+        );
 
-	rx_push <= s_axis_tvalid and s_axis_tready_int;
-	rx_din  <= s_axis_tlast & s_axis_tdata;
-
-	-- =========================================================================
-	-- 6. TX FIFO Control and Memory Array
-	-- =========================================================================
-	tx_do_push <= tx_push and (not tx_full);
-	tx_do_pop  <= tx_pop  and (not tx_empty);
-	tx_mem_we  <= tx_do_push and (not reset) and (not tx_flush);
-
-	tx_ram_proc : process(clk)
-	begin
-		if rising_edge(clk) then
-			if tx_mem_we = '1' then
-				tx_mem(to_integer(tx_wr_ptr)) <= tx_din;
-			end if;
-		end if;
-	end process tx_ram_proc;
-
-	tx_ctrl_proc : process(clk)
-	begin
-		if rising_edge(clk) then
-			if reset = '1' or tx_flush = '1' then
-				tx_wr_ptr <= (others => '0');
-				tx_rd_ptr <= (others => '0');
-				tx_count  <= (others => '0');
-			else
-				if tx_do_push = '1' then
-					tx_wr_ptr <= tx_wr_ptr + 1;
-				end if;
-
-				if tx_do_pop = '1' then
-					tx_rd_ptr <= tx_rd_ptr + 1;
-				end if;
-
-				if tx_do_push = '1' and tx_do_pop = '0' then
-					tx_count <= tx_count + 1;
-				elsif tx_do_push = '0' and tx_do_pop = '1' then
-					tx_count <= tx_count - 1;
-				end if;
-			end if;
-		end if;
-	end process tx_ctrl_proc;
-
-	-- =========================================================================
-	-- 7. RX FIFO Control and Memory Array
-	-- =========================================================================
-	rx_do_push <= rx_push and (not rx_full);
-	rx_do_pop  <= rx_pop  and (not rx_empty);
-	rx_mem_we  <= rx_do_push and (not reset) and (not rx_flush);
-
-	rx_ram_proc : process(clk)
-	begin
-		if rising_edge(clk) then
-			if rx_mem_we = '1' then
-				rx_mem(to_integer(rx_wr_ptr)) <= rx_din;
-			end if;
-		end if;
-	end process rx_ram_proc;
-
-	rx_ctrl_proc : process(clk)
-	begin
-		if rising_edge(clk) then
-			if reset = '1' or rx_flush = '1' then
-				rx_wr_ptr <= (others => '0');
-				rx_rd_ptr <= (others => '0');
-				rx_count  <= (others => '0');
-			else
-				if rx_do_push = '1' then
-					rx_wr_ptr <= rx_wr_ptr + 1;
-				end if;
-
-				if rx_do_pop = '1' then
-					rx_rd_ptr <= rx_rd_ptr + 1;
-				end if;
-
-				if rx_do_push = '1' and rx_do_pop = '0' then
-					rx_count <= rx_count + 1;
-				elsif rx_do_push = '0' and rx_do_pop = '1' then
-					rx_count <= rx_count - 1;
-				end if;
-			end if;
-		end if;
-	end process rx_ctrl_proc;
+    rx_fifo : entity work.sync_fifo
+        generic map (
+            DATA_WIDTH => FIFO_WIDTH,
+            DEPTH_LOG2 => FIFO_DEPTH_LOG2
+        )
+        port map (
+            clk     => clk,
+            reset   => reset,
+            flush   => rx_flush,
+            wr_en   => rx_push,
+            wr_data => rx_din,
+            rd_en   => rx_pop,
+            rd_data => rx_dout,
+            empty   => rx_empty,
+            full    => rx_full,
+            count   => rx_count
+        );
 
 end architecture rtl;
