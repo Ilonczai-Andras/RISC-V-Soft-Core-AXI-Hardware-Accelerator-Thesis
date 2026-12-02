@@ -12,7 +12,7 @@ Ez a dokumentum a projekt lépésről lépésre történő fejlesztési történ
 4. [Sprint 3 – Megszakításkezelés és Rendszerstabilitás (✅ Kész)](#sprint-3--megszakításkezelés-és-rendszerstabilitás)
 5. [Sprint 4 – AXI4-Lite Slave Vezérlő- és Státuszregiszter Modul (✅ Kész)](#sprint-4--axi4-lite-slave-vezérlő--és-státuszregiszter-modul)
 6. [Sprint 5 – Wishbone ↔ AXI4-Lite Híd és SoC Integráció (✅ Kész)](#sprint-5--wishbone--axi4-lite-híd-és-soc-integráció)
-7. [Sprint 6 – AXI4-Stream Interfészek és FIFO Adatút (⏳ Következő lépés)](#sprint-6--axi4-stream-interfészek-és-fifo-adatút-következő-lépés)
+7. [Sprint 6 – AXI4-Stream Interfészek és FIFO Adatút (🔄 Folyamatban)](#sprint-6--axi4-stream-interfészek-és-fifo-adatút)
 
 ---
 
@@ -438,14 +438,86 @@ A **Sprint 5 100%-ban sikeresen lezárult**:
 
 ---
 
-## Sprint 6 – AXI4-Stream Interfészek és FIFO Adatút (Következő lépés)
-*Státusz: ⏳ KÖVETKEZŐ LÉPÉS*
+## Sprint 6 – AXI4-Stream Interfészek és FIFO Adatút
+*Időszak: 2026. december · Státusz: 🔄 FOLYAMATBAN (Specifikáció rögzítve)*
 
-### Célkitűzés
-A nagytömegű mátrixadatok szállításához szükséges nagy sebességű adatátviteli csatorna kialakítása:
-1. Memóriába képezett Wishbone $\leftrightarrow$ AXI4-Stream FIFO adapter ([`rtl/axi/wb_to_axis_fifo.vhd`](../rtl/axi/wb_to_axis_fifo.vhd)) megvalósítása a `0xC000_7000` memóriacímen.
-2. TX FIFO (processzor $\rightarrow$ gyorsító) és RX FIFO (gyorsító $\rightarrow$ processzor) ágak kialakítása `TVALID`, `TREADY`, `TDATA[31:0]` és `TLAST` jelekkel.
-3. Önellenőrző loopback testbench írása és szimulálása.
+### 1. Célkitűzés
+A nagytömegű mátrixadatok ($A, B \rightarrow C$) szállításához szükséges nagy sebességű, backpressure-tűrő adatátviteli csatorna kialakítása a `0xC000_7000` memóriatartományban:
+1. Memóriába képezett Wishbone $\leftrightarrow$ AXI4-Stream FIFO adapter (`rtl/axi/wb_to_axis_fifo.vhd`) specifikálása és VHDL megvalósítása.
+2. Két független, 256 soros × 33 bites szinkron gyűrűpuffer (TX FIFO $\rightarrow$ `M_AXIS`, `S_AXIS` $\rightarrow$ RX FIFO) kialakítása `TDATA[31:0]`, `TVALID`, `TREADY` és `TLAST` jelekkel.
+3. Önellenőrző loopback és backpressure testbench (`tb/tb_wb_to_axis_fifo.vhd`) írása, SoC integráció (`toplevel.vhd`, `0xC000_7000`), bare-metal C loopback verifikáció és Artix-7 szintézis.
+
+---
+
+### 2. Architektúra, MMIO Regisztertérkép és Adatcsomagolás (`0xC000_7000`)
+
+#### Belső FIFO felépítés és Q8.8 adatcsomagolás
+- **Tároló tömbök:** Mind a TX, mind az RX ág egy-egy **256 elemű (256 soros), 33 bit széles** szinkron gyűrűpuffer (`FIFO_DEPTH_LOG2 = 8` generikus paraméterrel):
+  - `Bit [32]`: `TLAST` csomaglezáró jelzőbit.
+  - `Bit [31:16]`: 2. (páratlan) 16 bites Q8.8 mátrixelem ($x_{2k+1}$).
+  - `Bit [15:0]`: 1. (páros) 16 bites Q8.8 mátrixelem ($x_{2k}$).
+- **Little-endian kompatibilitás:** Az RV32I memóriarendjével megegyezően a 4 bájtra igazított C `int16_t` mátrixtömbök közvetlenül 32 bites szavakként olvashatók/írhatók extra biteltolás nélkül.
+- **Méretezés és BRAM becslés:** $N=16$-os mátrix esetén $A+B = 256$ szó, $C = 128$ szó, így a teljes bemeneti adatpár egyben elfér a TX FIFO-ban. A két $256 \times 33$ bites FIFO együtt várhatóan kb. **1 db `RAMB36E1`** (2× `RAMB18E1`) csempét használ a rendelkezésre álló 14 szabad BRAM-ból.
+
+#### MMIO Regisztertérkép (`wb_adr_in(4 downto 2)`)
+
+| Offset | `adr(4:2)` | Regiszter neve | Hozzáférés | Reset érték | Funkció és bitek |
+| :---: | :---: | :--- | :---: | :---: | :--- |
+| **`+0x00`** | `"000"` | **`FIFO_TX_DATA`** | W | – | 32 bites szó beírása a TX FIFO-ba **`TLAST = '0'`** jelzéssel (tele FIFO esetén eldobva, busz-deadlock nélkül) |
+| **`+0x04`** | `"001"` | **`FIFO_TX_LAST`** | W | – | 32 bites szó beírása a TX FIFO-ba **`TLAST = '1'`** jelzéssel (csomag utolsó szava) |
+| **`+0x08`** | `"010"` | **`FIFO_RX_DATA`** | R | `0x0000_0000` | Legrégebbi 32 bites eredményszó kiolvasása (pop) az RX FIFO-ból (üres FIFO esetén `0`, mutató változatlan) |
+| **`+0x0C`** | `"011"` | **`FIFO_SR`** | R | `0x0000_0005` | Bit `0`: `TX_EMPTY`, Bit `1`: `TX_FULL`, Bit `2`: `RX_EMPTY`, Bit `3`: `RX_FULL`, Bit `4`: `RX_TLAST` (sor elején álló RX szó `TLAST` bitje), Bit `[19:8]`: `TX_COUNT`, Bit `[31:20]`: `RX_COUNT` |
+| **`+0x10`** | `"100"` | **`FIFO_CR`** | W | `0x0000_0000` | Auto-clear (1 ciklus): Bit `0`: `TX_FLUSH`, Bit `1`: `RX_FLUSH` |
+
+---
+
+### 3. Protokoll-invariánsok és VHDL Interfész Specifikáció (`rtl/axi/wb_to_axis_fifo.vhd`)
+
+1. **Wishbone B4 Slave:** Aktív magas szinkron `reset` (egyezve a `wb_to_axi4_lite_bridge.vhd`-val), determinisztikus 1 órajelciklusos `wb_ack_out`.
+2. **AXI4-Stream Master (`M_AXIS`):** Regiszterezett FWFT kimenet (1 szó/órajel maximális átvitel), `m_axis_tvalid` nem függ kombinációsan `m_axis_tready`-től; backpressure (`tvalid = '1'`, `tready = '0'`) alatt `tdata`/`tlast`/`tvalid` változatlan marad.
+3. **AXI4-Stream Slave (`S_AXIS`):** Reset alatt `s_axis_tready = '0'`, normál üzemben `not rx_full`; átvétel kizárólag `s_axis_tvalid = '1' and s_axis_tready = '1'` esetén.
+
+```vhdl
+entity wb_to_axis_fifo is
+    generic (
+        ADDR_WIDTH      : positive := 32;
+        DATA_WIDTH      : positive := 32;
+        FIFO_DEPTH_LOG2 : positive := 8   -- 2^8 = 256 words (33-bit: TDATA + TLAST)
+    );
+    port (
+        clk            : in  std_logic;
+        reset          : in  std_logic;   -- Active-high synchronous reset (Potato SoC)
+
+        -- Wishbone B4 Slave Interface (from Potato CPU @ 0xC000_7000)
+        wb_adr_in      : in  std_logic_vector(ADDR_WIDTH-1 downto 0);
+        wb_sel_in      : in  std_logic_vector((DATA_WIDTH/8)-1 downto 0);
+        wb_cyc_in      : in  std_logic;
+        wb_stb_in      : in  std_logic;
+        wb_we_in       : in  std_logic;
+        wb_dat_in      : in  std_logic_vector(DATA_WIDTH-1 downto 0);
+        wb_dat_out     : out std_logic_vector(DATA_WIDTH-1 downto 0);
+        wb_ack_out     : out std_logic;
+
+        -- AXI4-Stream Master Interface (TX FIFO -> Accelerator S_AXIS)
+        m_axis_tdata   : out std_logic_vector(DATA_WIDTH-1 downto 0);
+        m_axis_tvalid  : out std_logic;
+        m_axis_tready  : in  std_logic;
+        m_axis_tlast   : out std_logic;
+
+        -- AXI4-Stream Slave Interface (Accelerator M_AXIS -> RX FIFO)
+        s_axis_tdata   : in  std_logic_vector(DATA_WIDTH-1 downto 0);
+        s_axis_tvalid  : in  std_logic;
+        s_axis_tready  : out std_logic;
+        s_axis_tlast   : in  std_logic
+    );
+end entity wb_to_axis_fifo;
+```
+
+### 4. Következő végrehajtási lépések (Sprint 6)
+- [x] MMIO regisztertérkép, FIFO méretezés és VHDL interfész specifikálása
+- [ ] `rtl/axi/wb_to_axis_fifo.vhd` implementálása
+- [ ] `tb/tb_wb_to_axis_fifo.vhd` önellenőrző loopback + backpressure testbench és Vivado XSIM szimuláció
+- [ ] `toplevel.vhd` bővítése (`0xC000_7000`, ideiglenes AXI4-Stream loopback) + bare-metal C teszt (`software/axis_fifo_test/`) + Artix-7 szintézis
 
 
 

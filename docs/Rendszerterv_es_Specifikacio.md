@@ -137,15 +137,30 @@ $N$ darab ilyen szorzat összeadásakor a túlcsordulás megelőzésére legalá
 | `+0x0C` | **`ACCEL_CYCLES`**| R | `0x0000_0000` | **Cikluskövető számláló**<br>A legutóbbi mátrixszorzás által felhasznált hardveres órajelciklusok száma (cikluspontos benchmark méréshez). |
 
 ### 4.2. AXI4-Stream Adatátviteli Interfész
-Az adatok bejuttatása és a végeredmény kinyerése folyamatos streaming csatornán történik:
+Az adatok bejuttatása és a végeredmény kinyerése folyamatos, kétirányú streaming csatornán történik (ARM AMBA AXI4-Stream IHI 0051A szabvány szerint):
 - **`S_AXIS` (Bemeneti stream a gyorsító felé):**
-  - `TDATA [31:0]`: Két darab 16 bites Q8.8 adat szavanként tömörítve.
-  - `TVALID / TREADY`: Kétirányú handshake (backpressure-tűrés).
-  - `TLAST`: Jelzi a mátrix utolsó elemének beérkezését.
+  - `TDATA [31:0]`: Két darab 16 bites Q8.8 adat szavanként tömörítve (little-endian sorrendben, RV32I memóriakiosztással kompatibilisen: `TDATA[15:0]` = páros/első elem $x_{2k}$, `TDATA[31:16]` = páratlan/következő elem $x_{2k+1}$).
+  - `TVALID / TREADY`: Kétirányú handshake (backpressure-tűrés; adatátvétel pontosan akkor történik, ha `TVALID = '1'` és `TREADY = '1'`).
+  - `TLAST`: Jelzi a bemeneti mátrixcsomag utolsó szavának beérkezését.
 - **`M_AXIS` (Kimeneti stream a gyorsítóból):**
-  - `TDATA [31:0]`: Két darab kiszámított Q8.8 eredményminta.
-  - `TVALID / TREADY`: Handshake jelzés.
+  - `TDATA [31:0]`: Két darab kiszámított Q8.8 eredményminta (little-endian elrendezésben).
+  - `TVALID / TREADY`: Handshake jelzés (kombinációs hurok nélkül; `TVALID = '1'` és `TREADY = '0'` esetén az adatok és `TLAST` stabilak maradnak).
   - `TLAST`: Az eredménymátrix utolsó szavának jelzése.
+
+### 4.3. Wishbone ↔ AXI4-Stream FIFO Adapter Regisztertérkép (Báziscím: `0xC000_7000`)
+A Potato processzor a Wishbone buszon keresztül egy memóriába képezett, kétirányú szinkron FIFO adapteren (`rtl/axi/wb_to_axis_fifo.vhd`) át táplálja be a bemeneti mátrixokat (TX ág $\rightarrow$ `M_AXIS`) és olvassa ki az eredményeket (`S_AXIS` $\rightarrow$ RX ág).
+
+- **Belső FIFO felépítés:** Két független, **256 elemű (256 soros), 33 bit széles** gyűrűpuffer (`TX FIFO` és `RX FIFO`), ahol minden sor felépítése: `Bit [32] = TLAST`, `Bit [31:16] = 2. Q8.8 elem`, `Bit [15:0] = 1. Q8.8 elem`.
+- **Méretezési indoklás:** A maximális támogatott $N=16$ dimenzió esetén egy mátrix $16 \times 16 = 256$ elem = $128$ db 32 bites szó, így a teljes $A + B$ bemeneti mátrixpár ($256$ szó) egyben elfér a TX FIFO-ban, az RX FIFO pedig két teljes $16 \times 16$-os eredménymátrixot képes pufferelni. A két $256 \times 33$ bites FIFO az Artix-7 FPGA-n együttesen kb. **1 db `RAMB36E1`** (2× `RAMB18E1`) erőforrást igényel.
+- **Címdekódolás:** Szóhatáron, a `wb_adr_in(4 downto 2)` bitek alapján.
+
+| Relatív cím | `adr(4:2)` | Regiszter név | Hozzáférés | Reset érték | Leírás |
+| :--- | :---: | :--- | :---: | :---: | :--- |
+| `+0x00` | `"000"` | **`FIFO_TX_DATA`** | W | – | 32 bites szó (2 db Q8.8 elem) írása a TX FIFO-ba **`TLAST = '0'`** jelzéssel. Tele TX FIFO esetén az írás eldobásra kerül (nincs busz-deadlock). |
+| `+0x04` | `"001"` | **`FIFO_TX_LAST`** | W | – | 32 bites szó írása a TX FIFO-ba **`TLAST = '1'`** jelzéssel (a csomag/mátrix utolsó szava). |
+| `+0x08` | `"010"` | **`FIFO_RX_DATA`** | R | `0x0000_0000` | A sor elején lévő 32 bites eredményszó kiolvasása (pop) az RX FIFO-ból. Üres RX FIFO esetén `0`-t ad vissza, a mutató változatlan marad. |
+| `+0x0C` | `"011"` | **`FIFO_SR`** | R | `0x0000_0005` | **Állapotregiszter**<br>Bit `0`: `TX_EMPTY` (`1` = TX FIFO üres)<br>Bit `1`: `TX_FULL` (`1` = TX FIFO tele)<br>Bit `2`: `RX_EMPTY` (`1` = RX FIFO üres)<br>Bit `3`: `RX_FULL` (`1` = RX FIFO tele)<br>Bit `4`: `RX_TLAST` (`1` = az RX FIFO élén lévő következő olvasandó szó `TLAST = '1'`)<br>Bit `[7:5]`: Fenntartva (`0`)<br>Bit `[19:8]`: `TX_COUNT` (TX FIFO aktuális elemszáma, 0..256)<br>Bit `[31:20]`: `RX_COUNT` (RX FIFO aktuális elemszáma, 0..256) |
+| `+0x10` | `"100"` | **`FIFO_CR`** | W | `0x0000_0000` | **Vezérlőregiszter (auto-clear, 1 órajelciklusos impulzus)**<br>Bit `0`: `TX_FLUSH` (TX FIFO mutatók és tartalom törlése)<br>Bit `1`: `RX_FLUSH` (RX FIFO mutatók és tartalom törlése) |
 
 ---
 
