@@ -43,7 +43,14 @@ make -C software/axi_ctrl_test
 make -C software/axis_fifo_test
 ```
 
-### 4. Vivado projekt megnyitása
+### 4. Python Q8.8 referenciamodell, tesztek és golden vektorok
+```powershell
+python scripts/q8_8_matmul_ref.py
+pytest -v scripts/test_q8_8_matmul_ref.py
+python scripts/q8_8_matmul_ref.py --generate-vectors tb/vectors
+```
+
+### 5. Vivado projekt megnyitása
 ```powershell
 & "C:\Xilinx\Vivado\2023.2\bin\vivado.bat" .\vivado_project\potato_soc_thesis\potato_soc_thesis.xpr
 ```

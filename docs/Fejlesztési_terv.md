@@ -115,12 +115,12 @@ Mivel a fejlesztés túlnyomó része otthon, fizikai FPGA hardver nélkül zajl
 
 ---
 
-### Fázis 3 – Hardveres gyorsító (Mátrixszorzó modul)
+### Fázis 3 – Hardveres gyorsító (Mátrixszorzó modul) (🔄 FOLYAMATBAN)
 
-#### Sprint 7 (3 hét): Fixpontos mátrixszorzó architektúra és mag
-* Fixpontos számábrázolás véglegesítése (pl. Q8.8 bemenet, 32 bites akkumulátor túlcsordulásvédelemmel).
-* Python/NumPy referenciamodell felállítása az aritmetikai pontosság és kvantálási hiba kiértékelésére.
-* MAC (Multiply-Accumulate) egységek és a futószalagos adatút (pipeline) VHDL megvalósítása.
+#### Sprint 7 (3 hét): Fixpontos mátrixszorzó architektúra és mag (🔄 FOLYAMATBAN)
+* Fixpontos számábrázolás véglegesítése (Q8.8 bemenet, 40 bites akkumulátor, `(acc + 128) >> 8` kerekítés és szaturáció + `ERR_OVF`). ✅
+* Python/NumPy referenciamodell (`scripts/q8_8_matmul_ref.py`) és teljes körű `pytest` verifikáció (`scripts/test_q8_8_matmul_ref.py`, 37/37 PASS) az aritmetikai pontosság (MaxErr = $0.5\text{ LSB}$, SQNR = $54.6\text{–}63.2\text{ dB}$) és golden tesztvektorok előállítására. ✅
+* 4-sávos futószalagos DSP48E1 MAC egységek és belső pufferek VHDL megvalósítása (`rtl/accelerator/q8_8_matmul_core.vhd`).
 * Golden-referenciás VHDL testbench: Python által generált bemeneti mátrixok és elvárt eredmények automatikus összevetése.
 * **Mérföldkő:** A számítási mag önmagában szimulációban hiba nélkül elvégzi a mátrixszorzást a referencia-adatokkal.
 

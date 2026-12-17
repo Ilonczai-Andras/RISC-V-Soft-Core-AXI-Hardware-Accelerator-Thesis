@@ -13,6 +13,7 @@ Ez a dokumentum a projekt lépésről lépésre történő fejlesztési történ
 5. [Sprint 4 – AXI4-Lite Slave Vezérlő- és Státuszregiszter Modul (✅ Kész)](#sprint-4--axi4-lite-slave-vezérlő--és-státuszregiszter-modul)
 6. [Sprint 5 – Wishbone ↔ AXI4-Lite Híd és SoC Integráció (✅ Kész)](#sprint-5--wishbone--axi4-lite-híd-és-soc-integráció)
 7. [Sprint 6 – AXI4-Stream Interfészek és FIFO Adatút (🔄 Folyamatban)](#sprint-6--axi4-stream-interfészek-és-fifo-adatút)
+8. [Sprint 7 – Fixpontos Q8.8 Mátrixszorzó Architektúra és Referenciamodell (🔄 Folyamatban)](#sprint-7--fixpontos-q88-mátrixszorzó-architektúra-és-referenciamodell)
 
 ---
 
@@ -519,6 +520,90 @@ end entity wb_to_axis_fifo;
 - [x] `toplevel.vhd` bővítése (`0xC000_7000`, ideiglenes AXI4-Stream loopback) és bare-metal C loopback tesztprogram (`software/axis_fifo_test/`) elkészítése
 - [ ] `tb/tb_wb_to_axis_fifo.vhd` önellenőrző loopback + backpressure testbench és Vivado XSIM szimuláció
 - [ ] `software/axis_fifo_test/` fordítása (`.coe`), teljes SoC loopback szimuláció és Artix-7 szintézis Vivado-ban
+
+---
+
+## Sprint 7 – Fixpontos Q8.8 Mátrixszorzó Architektúra és Referenciamodell
+*Időszak: 2026. december · Státusz: 🔄 FOLYAMATBAN (Specifikáció és Python referenciamodell kész – 37/37 PASS; RTL implementáció következik)*
+
+### 1. Célkitűzés
+A fixpontos mátrixszorzó számítási mag (`rtl/accelerator/q8_8_matmul_core.vhd`) bitpontos aritmetikai specifikációjának rögzítése, Python/NumPy arany referenciamodell (`scripts/q8_8_matmul_ref.py`) elkészítése kvantálási hibaanalízissel és VHDL testbench tesztvektor-generálással, majd a futószalagos DSP48E1 MAC architektúra megvalósítása.
+
+---
+
+### 2. Bitpontos Aritmetikai Szerződés (Python $\leftrightarrow$ VHDL $\leftrightarrow$ Bare-metal C)
+
+Minden implementációnak (Python referencia, VHDL gyorsító mag, C szoftveres referencia) **bitre pontosan** az alábbi szabályokat kell követnie:
+
+1. **Számformátum (Q8.8 előjeles, 16 bit):**
+   - Kettes komplemens ábrázolás: $x = \text{raw} \cdot 2^{-8}$, ahol $\text{raw} \in [-32768,\; +32767]$.
+   - Értékkészlet: $[-128.0,\; +127.99609375]$, felbontás: $1\text{ LSB} = 2^{-8} = 0.00390625$.
+2. **Szorzás és akkumuláció (40 bit Q24.16):**
+   - Két Q8.8 elem szorzata 32 bites előjeles Q16.16 érték (`signed(31 downto 0)`).
+   - A belső akkumulátor **40 bites előjeles** (`signed(39 downto 0)`):
+     $$\text{acc}_{i,j} = \sum_{k=0}^{N-1} A_{i,k} \cdot B_{k,j}$$
+   - Támogatott dimenziók: $N \in \{4, 8, 16\}$ (a 40 bites akkumulátor belső túlcsordulása $N \le 256$-ig kizárt).
+3. **Kerekítés (Round-Half-Up, $+\infty$ felé):**
+   - Q24.16 $\rightarrow$ Q8.8 visszaskálázás hardver- és C-barát módon, egyetlen összeadással és aritmetikai jobbra léptetéssel:
+     $$\text{val}_{i,j} = (\text{acc}_{i,j} + 128) \gg 8$$
+   - A maximális kerekítési hiba $0.5\text{ LSB} = 2^{-9} \approx 0.001953$, eltolási torzítás (negatív bias) nélkül.
+4. **Szaturáció és `ERR_OVF` jelzőbit:**
+   - Ha $\text{val}_{i,j} > 32767 \Rightarrow C_{i,j} = +32767$ (`0x7FFF`) és `err_ovf <= '1'`.
+   - Ha $\text{val}_{i,j} < -32768 \Rightarrow C_{i,j} = -32768$ (`0x8000`) és `err_ovf <= '1'`.
+   - Egyébként $C_{i,j} = \text{val}_{i,j}$ (alsó 16 bit).
+   - Az `err_ovf` tárolt (`sticky`) hibaflag egy futáson belül: új `START` vagy `RESET` törli, és ha bármely $C_{i,j}$ elem telítődött, `'1'` marad (`ACCEL_SR[2]`).
+
+---
+
+### 3. Adatfolyam-Sorrend és 4-Sávos Futószalagos MAC Architektúra (`q8_8_matmul_core.vhd`)
+
+#### AXI4-Stream csomagformátum (kompatibilis a `wb_to_axis_fifo`-val)
+- **Bemeneti csomag (`S_AXIS`, $N^2$ db 32 bites szó):** először az $A$ mátrix $N^2/2$ szava sorfolytonosan (row-major), közvetlenül utána a $B$ mátrix $N^2/2$ szava sorfolytonosan. Az utolsó szó (`B` utolsó elempárja) viseli a `TLAST = '1'` jelzést.
+- **Kimeneti csomag (`M_AXIS`, $N^2/2$ db 32 bites szó):** a $C$ eredménymátrix sorfolytonosan, 2 db Q8.8 elem / 32 bites szó little-endian elrendezésben (`[15:0]` = páros elem, `[31:16]` = páratlan elem), az utolsó szón `TLAST = '1'`.
+
+#### Hardveres MAC architektúra és erőforrás-terv (Artix-7 `xc7a35t`)
+Mivel $N \in \{4, 8, 16\}$ minden esetben **4-gyel osztható**, a mag **4 párhuzamos, futószalagos DSP48E1 MAC sávval** (lane 0..3) számolja ki egyszerre a $C$ mátrix egy sorának 4 szomszédos elemét ($C_{i, j}, C_{i, j+1}, C_{i, j+2}, C_{i, j+3}$):
+
+- **Belső mátrixpufferek:**
+  - `A_buf`: 256 × 16 bit (2 elem/ciklus írás `S_AXIS`-ről, 1 elem/ciklus broadcast mind a 4 MAC sávra).
+  - `B_buf[0..3]`: 4 bank × 64 × 16 bit (`col mod 4` alapján bankolva) — így `ST_COMPUTE` alatt egyetlen órajelciklusban mind a 4 oszlop ($B_{k, j..j+3}$) párhuzamosan olvasható.
+- **Erőforrás-becslés:** **4 db `DSP48E1`** (a 90 szabad DSP mindössze ~4.4%-a), minimális Distributed RAM / BRAM, 0 latch.
+- **Állapotgép (FSM):** `ST_IDLE` $\rightarrow$ `ST_LOAD_A` $\rightarrow$ `ST_LOAD_B` $\rightarrow$ `ST_COMPUTE` / `ST_EMIT` $\rightarrow$ `ST_DONE`.
+- **Várható ciklusszámok (50 MHz-en):**
+  - $N = 4$: ~16 számítási ciklus (összesen ~50 ciklus $\approx 1\ \mu\text{s}$)
+  - $N = 8$: ~128 számítási ciklus (összesen ~240 ciklus $\approx 4.8\ \mu\text{s}$)
+  - $N = 16$: ~1 024 számítási ciklus (összesen ~1 450 ciklus $\approx 29\ \mu\text{s}$)
+
+### 4. Python/NumPy Referenciamodell, Kvantálási Hibaanalízis és Pytest Verifikáció
+
+A bitpontos referenciamodell és golden HEX tesztvektor-generátor a [`scripts/q8_8_matmul_ref.py`](../scripts/q8_8_matmul_ref.py), a teljes körű egységteszt-készlet pedig a [`scripts/test_q8_8_matmul_ref.py`](../scripts/test_q8_8_matmul_ref.py) fájlban készült el.
+
+#### Kvantálási hibaanalízis (IEEE-754 `float64` referenciához képest, 100 véletlen mátrixpár / dimenzió)
+
+| Mátrixméret | Bemeneti tartomány | Max. hardveres kerekítési hiba (`MaxErr HW`) | Teljes RMSE (`float64`-hez) | SQNR (dB) | Túlcsordulások (`OVF`) |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| **$4 \times 4$** | $[-4.0, +4.0]$ | **0.001953** ($0.5\text{ LSB}$) | 0.007195 | **63.22 dB** | 0 |
+| **$8 \times 8$** | $[-2.5, +2.5]$ | **0.001953** ($0.5\text{ LSB}$) | 0.006563 | **59.06 dB** | 0 |
+| **$16 \times 16$** | $[-1.5, +1.5]$ | **0.001953** ($0.5\text{ LSB}$) | 0.005639 | **54.56 dB** | 0 |
+
+Az eredmények igazolják, hogy a `(acc + 128) >> 8` kerekítéssel a hardveres aritmetika minden dimenziónál pontosan eléri az elméleti minimumot ($2^{-9} = 0.001953125$), több mint $54\text{ dB}$-es jel-kvantálási zaj viszony (SQNR) mellett.
+
+#### Automatikus Pytest verifikáció (`pytest -v scripts/test_q8_8_matmul_ref.py`)
+```text
+=========================== 37 passed in 0.78s ===========================
+```
+A **37/37 sikeres teszteset** lefedi a következő forgatókönyveket:
+- Zéró-, bal/jobb egység-, diagonális skálázó- és permutációs mátrixok ($N \in \{4, 8, 16\}$), nem-kommutativitás ($AB \neq BA$).
+- Minden előjel-kvadráns és kettes komplemens aszimmetrikus határeset (`-128.0 * +1.0` nincs overflow, `-128.0 * -1.0` telítés `+32767`-re + `ERR_OVF`, `-128.0 * -128.0` előjel-átfordulás nélkül).
+- `round-half-up` határesetek (`+128`, `+127`, `-128`, `-129`), kerekítés miatti határellenőrzés (`+32767` és `-32768`), valamint többtagú tört akkumuláció (kerekítés kizárólag az összeg végén).
+- 40 bites akkumulátor stressz ($16 \times 16$ csupa `-128.0`, $\text{acc} = +17\,179\,869\,184 > 2^{31}$) és nagy közbenső előjel-kioltás (`+10000 + 10000 - 10000 - 10000 = 0`, `ERR_OVF = False`).
+- Little-endian 32 bites AXI4-Stream csomagolás/kicsomagolás round-trip, hibás bemenetek ellenőrzése és a golden HEX vektor-generátor (`--generate-vectors`) végponttól végpontig történő ellenőrzése.
+
+### 5. Következő végrehajtási lépések (Sprint 7)
+- [x] Bitpontos Q8.8 aritmetika, stream-sorrend és 4-sávos MAC architektúra specifikálása
+- [x] `scripts/q8_8_matmul_ref.py` Python/NumPy referenciamodell, hibaanalízis és tesztvektor-generátor + `scripts/test_q8_8_matmul_ref.py` (37/37 PASS)
+- [ ] `rtl/accelerator/q8_8_matmul_core.vhd` VHDL megvalósítása
+- [ ] `tb/tb_q8_8_matmul_core.vhd` golden-referenciás önellenőrző testbench és Vivado XSIM verifikáció
 
 
 
