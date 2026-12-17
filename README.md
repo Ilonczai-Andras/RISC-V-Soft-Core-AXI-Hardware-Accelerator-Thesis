@@ -40,6 +40,7 @@ A saját tesztprogramok közvetlenül `make` paranccsal fordíthatók (`.elf`, `
 ```powershell
 make -C software/timer_test
 make -C software/axi_ctrl_test
+make -C software/axis_fifo_test
 ```
 
 ### 4. Vivado projekt megnyitása

@@ -439,7 +439,7 @@ A **Sprint 5 100%-ban sikeresen lezárult**:
 ---
 
 ## Sprint 6 – AXI4-Stream Interfészek és FIFO Adatút
-*Időszak: 2026. december · Státusz: 🔄 FOLYAMATBAN (RTL implementálva, szimuláció és integráció hátravan)*
+*Időszak: 2026. december · Státusz: 🔄 FOLYAMATBAN (RTL, SoC integráció és C teszt kész; Vivado szimuláció és szintézis hátravan)*
 
 ### 1. Célkitűzés
 A nagytömegű mátrixadatok ($A, B \rightarrow C$) szállításához szükséges nagy sebességű, backpressure-tűrő adatátviteli csatorna kialakítása a `0xC000_7000` memóriatartományban:
@@ -516,8 +516,9 @@ end entity wb_to_axis_fifo;
 ### 4. Következő végrehajtási lépések (Sprint 6)
 - [x] MMIO regisztertérkép, FIFO méretezés és VHDL interfész specifikálása
 - [x] `rtl/axi/sync_fifo.vhd` (generikus FWFT szinkron FIFO) és `rtl/axi/wb_to_axis_fifo.vhd` (Wishbone $\leftrightarrow$ AXI4-Stream adapter) RTL implementálása
+- [x] `toplevel.vhd` bővítése (`0xC000_7000`, ideiglenes AXI4-Stream loopback) és bare-metal C loopback tesztprogram (`software/axis_fifo_test/`) elkészítése
 - [ ] `tb/tb_wb_to_axis_fifo.vhd` önellenőrző loopback + backpressure testbench és Vivado XSIM szimuláció
-- [ ] `toplevel.vhd` bővítése (`0xC000_7000`, ideiglenes AXI4-Stream loopback) + bare-metal C teszt (`software/axis_fifo_test/`) + Artix-7 szintézis
+- [ ] `software/axis_fifo_test/` fordítása (`.coe`), teljes SoC loopback szimuláció és Artix-7 szintézis Vivado-ban
 
 
 
