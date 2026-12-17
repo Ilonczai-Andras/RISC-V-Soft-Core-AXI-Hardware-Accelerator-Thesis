@@ -109,7 +109,7 @@ A mag a klasszikus Hennessy–Patterson-féle 5 fokozatú futószalagot implemen
 ```
 
 ### 3.1. Utasításbeolvasási fokozat (Instruction Fetch – IF)
-- **Fájl:** [`pp_fetch.vhd`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vendor/potato/src/pp_fetch.vhd)
+- **Fájl:** [`pp_fetch.vhd`](../vendor/potato/src/pp_fetch.vhd)
 - **Feladata:** A program számláló (Program Counter – `PC`) nyilvántartása, a következő utasításcím előállítása és a memóriabusz kérés (`imem_req`, `imem_ack`) vezérlése.
 - **Következő PC (`pc_next`) prioritási logikája:**
   1. **Kivétel (`exception = '1'`):** A PC azonnal az `evec` (a CSR egység által szolgáltatott `mtvec`) címre ugrik.
@@ -119,7 +119,7 @@ A mag a klasszikus Hennessy–Patterson-féle 5 fokozatú futószalagot implemen
 - **`cancel_fetch` áramkör:** Ha egy ugrás vagy kivétel akkor következik be, amikor az előző memóriahozzáférés nyugtázása (`imem_ack`) még várat magára, a modul aktiválja a `cancel_fetch` regisztert. Ez biztosítja, hogy a buszról megkésve beérkező régi utasítás érvénytelenítésre kerüljön és ne fusson le hibásan a csővezetékben.
 
 ### 3.2. Utasításdekódolási fokozat (Instruction Decode – ID)
-- **Fájlok:** [`pp_decode.vhd`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vendor/potato/src/pp_decode.vhd), [`pp_imm_decoder.vhd`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vendor/potato/src/pp_imm_decoder.vhd), [`pp_control_unit.vhd`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vendor/potato/src/pp_control_unit.vhd)
+- **Fájlok:** [`pp_decode.vhd`](../vendor/potato/src/pp_decode.vhd), [`pp_imm_decoder.vhd`](../vendor/potato/src/pp_imm_decoder.vhd), [`pp_control_unit.vhd`](../vendor/potato/src/pp_control_unit.vhd)
 - **Feladata:** A beérkező 32 bites gépi utasítás felbontása, az azonnali értékek kibontása és a vezérlőjelek előállítása.
 - **Utasításmezők kinyerése:**
   - `rs1_addr <= instruction(19 downto 15)`
@@ -136,7 +136,7 @@ A mag a klasszikus Hennessy–Patterson-féle 5 fokozatú futószalagot implemen
 - **Vezérlőegység (`pp_control_unit`):** Generálja az ALU műveleti kódját, a regiszter-írás engedélyezését (`rd_write`), az elágazás jellegét (`branch_type`), a memóriaművelet jellegét (`LOAD`, `STORE`, `BYTE`, `HALFWORD`, `WORD`), a CSR írás módját, és észleli az érvénytelen műveleteket (`decode_exception`).
 
 ### 3.3. Végrehajtási fokozat (Execute – EX)
-- **Fájlok:** [`pp_execute.vhd`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vendor/potato/src/pp_execute.vhd), [`pp_alu.vhd`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vendor/potato/src/pp_alu.vhd), [`pp_alu_control_unit.vhd`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vendor/potato/src/pp_alu_control_unit.vhd), [`pp_alu_mux.vhd`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vendor/potato/src/pp_alu_mux.vhd), [`pp_comparator.vhd`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vendor/potato/src/pp_comparator.vhd), [`pp_csr_alu.vhd`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vendor/potato/src/pp_csr_alu.vhd)
+- **Fájlok:** [`pp_execute.vhd`](../vendor/potato/src/pp_execute.vhd), [`pp_alu.vhd`](../vendor/potato/src/pp_alu.vhd), [`pp_alu_control_unit.vhd`](../vendor/potato/src/pp_alu_control_unit.vhd), [`pp_alu_mux.vhd`](../vendor/potato/src/pp_alu_mux.vhd), [`pp_comparator.vhd`](../vendor/potato/src/pp_comparator.vhd), [`pp_csr_alu.vhd`](../vendor/potato/src/pp_csr_alu.vhd)
 - **Feladata:** A műveletek elvégzése, címképzés, feltételvizsgálat, ugrási címek meghatározása és a periféria/memória kérések indítása.
 - **ALU (`pp_alu`):** Tisztán kombinációs egység, amely az alábbi műveleteket hajtja végre:
   - Logikai: `AND`, `OR`, `XOR`
@@ -156,7 +156,7 @@ A mag a klasszikus Hennessy–Patterson-féle 5 fokozatú futószalagot implemen
   - Adat: fél szónál `alu_result(0) /= '0'`, szónál `alu_result(1 downto 0) /= "00"` $\rightarrow$ `CSR_CAUSE_LOAD_MISALIGN` / `CSR_CAUSE_STORE_MISALIGN`.
 
 ### 3.4. Memóriahozzáférési fokozat (Memory Access – MEM)
-- **Fájl:** [`pp_memory.vhd`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vendor/potato/src/pp_memory.vhd)
+- **Fájl:** [`pp_memory.vhd`](../vendor/potato/src/pp_memory.vhd)
 - **Feladata:** Az adatmemória kérések menedzselése és a beolvasott adatok formázása.
 - **Beolvasott adatok konverziója (`rd_data_mux`):**
   - `LB`: Alsó 8 bit előjeles kiterjesztése 32 bitre (`resize(signed, 32)`).
@@ -167,7 +167,7 @@ A mag a klasszikus Hennessy–Patterson-féle 5 fokozatú futószalagot implemen
 - **Kivételi állapot továbbítása:** Ha az EX fázisban kivétel történt, a MEM fázisban az aktuális PC elmentésre kerül a `mepc` CSR-be, és az állapotbitek (`ie`, `ie1`) frissülnek.
 
 ### 3.5. Visszaírási fokozat (Writeback – WB)
-- **Fájl:** [`pp_writeback.vhd`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vendor/potato/src/pp_writeback.vhd)
+- **Fájl:** [`pp_writeback.vhd`](../vendor/potato/src/pp_writeback.vhd)
 - **Feladata:** A műveleti vagy memóriából olvasott eredmény beírása az általános regisztertárba (`rd_addr`, `rd_data`, `rd_write`), a CSR regiszterek végső beírása és a nyugtázott utasítások számlálójának (`instret`) inkrementálása.
 
 ---
@@ -213,7 +213,7 @@ A CSR regiszterek megváltoztatása és a kivételkezelés szigorú sorrendiség
 
 ## 5. Regisztertár (Register File)
 
-- **Fájl:** [`pp_register_file.vhd`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vendor/potato/src/pp_register_file.vhd)
+- **Fájl:** [`pp_register_file.vhd`](../vendor/potato/src/pp_register_file.vhd)
 - **Kapacitás:** $32 \times 32\text{ bit}$ általános célú regisztertár (`x0` – `x31`).
 - **Hardveres zéró regiszter (`x0`):** Az írás tiltott az `rd_addr = 0` címre:
   ```vhdl
@@ -228,7 +228,7 @@ A CSR regiszterek megváltoztatása és a kivételkezelés szigorú sorrendiség
 
 ## 6. CSR (Control and Status Registers) és Kivételkezelő Rendszer
 
-- **Fájlok:** [`pp_csr.vhd`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vendor/potato/src/pp_csr.vhd), [`pp_csr_unit.vhd`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vendor/potato/src/pp_csr_unit.vhd), [`pp_csr_alu.vhd`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vendor/potato/src/pp_csr_alu.vhd)
+- **Fájlok:** [`pp_csr.vhd`](../vendor/potato/src/pp_csr.vhd), [`pp_csr_unit.vhd`](../vendor/potato/src/pp_csr_unit.vhd), [`pp_csr_alu.vhd`](../vendor/potato/src/pp_csr_alu.vhd)
 
 A Potato a RISC-V Privileged Architecture v1.10 Machine Mode specifikációját követi, kiegészítve hardveres időzítőkkel és benchmark számlálókkal.
 
@@ -262,7 +262,7 @@ A magban egy beépített prioritáskódoló (Priority Encoder) található:
    - **`IRQ 2`:** UART 0 (Adat vétele / adó szabad)
    - **`IRQ 3`:** UART 1
    - **`IRQ 4`:** Rendszerbusz hiba (Interconnect Bus Error)
-   - **`IRQ 5`:** **Hardveres Mátrixszorzó Gyorsító (Tervezett Done IRQ)**
+   - **`IRQ 5`:** **Hardveres Mátrixszorzó Gyorsító (Done IRQ, Sprint 5 óta bekötve)**
    - `IRQ 6..7`: Jövőbeli bővítés céljára fenntartva
 2. **Szoftveres megszakítás (`software_interrupt`):** Második prioritás (`CSR_CAUSE_SOFTWARE_INT = 0x80000000`).
 3. **Belső időzítő megszakítás (`timer_interrupt`):** Harmadik prioritás (`CSR_CAUSE_TIMER_INT = 0x80000001`).
@@ -289,7 +289,7 @@ Amikor megszakítás vagy kivétel érkezik az EX fázisba:
 
 ## 7. Memória Alrendszer és Buszillesztés
 
-- **Fájlok:** [`pp_potato.vhd`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vendor/potato/src/pp_potato.vhd), [`pp_icache.vhd`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vendor/potato/src/pp_icache.vhd), [`pp_wb_adapter.vhd`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vendor/potato/src/pp_wb_adapter.vhd), [`pp_wb_arbiter.vhd`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vendor/potato/src/pp_wb_arbiter.vhd)
+- **Fájlok:** [`pp_potato.vhd`](../vendor/potato/src/pp_potato.vhd), [`pp_icache.vhd`](../vendor/potato/src/pp_icache.vhd), [`pp_wb_adapter.vhd`](../vendor/potato/src/pp_wb_adapter.vhd), [`pp_wb_arbiter.vhd`](../vendor/potato/src/pp_wb_arbiter.vhd)
 
 A processzor felső szintű csomagolója (`pp_potato`) fogja össze a belső processzormagot (`pp_core`) és a Wishbone rendszert.
 
@@ -351,7 +351,7 @@ A `pp_potato` toplevel kivezetései a szabványos Wishbone B4 protokoll szerint 
 
 ## 8. SoC Szintű Integráció (Top-Level felépítés)
 
-- **Fájl:** [`vendor/potato/example/toplevel.vhd`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vendor/potato/example/toplevel.vhd)
+- **Fájl:** [`vendor/potato/example/toplevel.vhd`](../vendor/potato/example/toplevel.vhd)
 
 ### 8.1. Órajel- és reset hálózat
 1. **Órajelgenerálás (`clock_generator` IP):** Az Arty / Basys 3 kártya bejövő 100 MHz-es órajeléből (`clk`) a Xilinx Clocking Wizard MMCM modulja egy stabil, fázishelyes **50 MHz-es belső rendszerórajelet (`system_clk`)** állít elő.
@@ -393,7 +393,7 @@ A szoftverek fordításához a modern, hivatalos GNU RISC-V fordítót használj
 
 ### 9.2. Rendszerindítás (`start.S`) és Linker konfiguráció
 A hardveres reset felengedésekor a processzor közvetlenül a **`0xFFFF8000`** címről kezdi meg a végrehajtást.
-A vezérlést a [`start.S`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vendor/potato/software/start.S) assembler belépési pont (`_start`) veszi át:
+A vezérlést a [`start.S`](../vendor/potato/software/start.S) assembler belépési pont (`_start`) veszi át:
 
 1. **Trap vektor beállítása:**
    ```assembly
@@ -416,7 +416,7 @@ A vezérlést a [`start.S`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator
 - **`potato.ld` (RAM alapú futtatás):** A teljes kódot és adatot a 128 KB-os fő RAM-ba (`0x00000000`) linkeli (olyan esetekre, amikor egy ROM-ban futó bootloader tölti be az alkalmazást soros vonalon keresztül).
 
 ### 9.3. Hardverközeli C függvénykönyvtár (`potato.h`, `libsoc`)
-A [`potato.h`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vendor/potato/potato.h) és [`platform.h`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vendor/potato/platform.h) fejlécek közvetlen, inline assembler hozzáférést adnak a processzor funkcióihoz:
+A [`potato.h`](../vendor/potato/potato.h) és [`platform.h`](../vendor/potato/platform.h) fejlécek közvetlen, inline assembler hozzáférést adnak a processzor funkcióihoz:
 
 - **Megszakítások engedélyezése / tiltása:**
   ```c
@@ -448,7 +448,7 @@ A [`potato.h`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vendo
 ### 10.1. Szimulációs Verifikáció (Sprint 2 Bring-up)
 A Vivado 2023.2 integrált szimulátorában (XSIM) elvégzett viselkedési szimuláció során:
 - Lefordítottuk a bare-metal `hello` C tesztprogramot a ROM címre.
-- A szimulációs testbench-be ([`tb_toplevel.vhd`](file:///D:/RISC-V-Soft-Core-AXI-Hardware-Accelerator-Thesis/vivado_project/potato_soc_thesis/potato_soc_thesis.srcs/sim_1/imports/example/tb_toplevel.vhd)) beépítettünk egy virtuális UART lehallgatót (`uart_monitor`), amely 115200 baudon bitenként mintavételezi az `uart0_txd` lábat.
+- A szimulációs testbench-be ([`tb_toplevel.vhd`](../vivado_project/potato_soc_thesis/potato_soc_thesis.srcs/sim_1/imports/example/tb_toplevel.vhd)) beépítettünk egy virtuális UART lehallgatót (`uart_monitor`), amely 115200 baudon bitenként mintavételezi az `uart0_txd` lábat.
 - **Eredmény:** A program lefutott, a 13 bájtos `"Hello world\r\n"` üzenet pontosan $1.13\text{ ms}$ szimulációs idő alatt megjelent a konzolon, igazolva a CPU utasításvégrehajtásának, memóriacímzésének és a Wishbone UART perifériának a hibátlan működését.
 
 ### 10.2. FPGA Erőforrás-kihasználtság (Xilinx Artix-7 XC7A35T)

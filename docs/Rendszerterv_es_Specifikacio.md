@@ -132,7 +132,7 @@ $N$ darab ilyen szorzat összeadásakor a túlcsordulás megelőzésére legalá
 | Relatív cím | Regiszter név | Hozzáférés | Reset érték | Leírás |
 | :--- | :--- | :---: | :---: | :--- |
 | `+0x00` | **`ACCEL_CR`** | R/W | `0x0000_0000` | **Vezérlőregiszter**<br>Bit 0: `START` (1-re írása indítja a számítást, auto-clear)<br>Bit 1: `RESET` (Hardveres gyorsító belső törlése)<br>Bit 2: `IE` (Interrupt Enable: kész állapotkor IRQ generálás) |
-| `+0x04` | **`ACCEL_SR`** | R | `0x0000_0000` | **Állapotregiszter**<br>Bit 0: `BUSY` (1 = számítás folyamatban)<br>Bit 1: `DONE` (1 = számítás kész, olvasás vagy új start törli)<br>Bit 2: `ERR_OVERFLOW` (1 = akkumulátor túlcsordulás) |
+| `+0x04` | **`ACCEL_SR`** | R | `0x0000_0000` | **Állapotregiszter**<br>Bit 0: `BUSY` (1 = számítás folyamatban)<br>Bit 1: `DONE` (1 = számítás kész; tárolt/sticky bit, új `START` vagy `RESET` törli)<br>Bit 2: `ERR_OVERFLOW` (1 = akkumulátor túlcsordulás) |
 | `+0x08` | **`ACCEL_DIM`** | R/W | `0x0000_0004` | **Dimenzióregiszter**<br>Bit [7:0]: $N$ értéke (pl. 4, 8, 16) |
 | `+0x0C` | **`ACCEL_CYCLES`**| R | `0x0000_0000` | **Cikluskövető számláló**<br>A legutóbbi mátrixszorzás által felhasznált hardveres órajelciklusok száma (cikluspontos benchmark méréshez). |
 
@@ -148,10 +148,10 @@ Az adatok bejuttatása és a végeredmény kinyerése folyamatos, kétirányú s
   - `TLAST`: Az eredménymátrix utolsó szavának jelzése.
 
 ### 4.3. Wishbone ↔ AXI4-Stream FIFO Adapter Regisztertérkép (Báziscím: `0xC000_7000`)
-A Potato processzor a Wishbone buszon keresztül egy memóriába képezett, kétirányú szinkron FIFO adapteren (`rtl/axi/wb_to_axis_fifo.vhd`) át táplálja be a bemeneti mátrixokat (TX ág $\rightarrow$ `M_AXIS`) és olvassa ki az eredményeket (`S_AXIS` $\rightarrow$ RX ág).
+A Potato processzor a Wishbone buszon keresztül egy memóriába képezett, kétirányú szinkron FIFO adapteren (`rtl/axi/wb_to_axis_fifo.vhd`, belső generikus gyűrűpufferek: `rtl/axi/sync_fifo.vhd`) át táplálja be a bemeneti mátrixokat (TX ág $\rightarrow$ `M_AXIS`) és olvassa ki az eredményeket (`S_AXIS` $\rightarrow$ RX ág).
 
-- **Belső FIFO felépítés:** Két független, **256 elemű (256 soros), 33 bit széles** gyűrűpuffer (`TX FIFO` és `RX FIFO`), ahol minden sor felépítése: `Bit [32] = TLAST`, `Bit [31:16] = 2. Q8.8 elem`, `Bit [15:0] = 1. Q8.8 elem`.
-- **Méretezési indoklás:** A maximális támogatott $N=16$ dimenzió esetén egy mátrix $16 \times 16 = 256$ elem = $128$ db 32 bites szó, így a teljes $A + B$ bemeneti mátrixpár ($256$ szó) egyben elfér a TX FIFO-ban, az RX FIFO pedig két teljes $16 \times 16$-os eredménymátrixot képes pufferelni. A két $256 \times 33$ bites FIFO az Artix-7 FPGA-n együttesen kb. **1 db `RAMB36E1`** (2× `RAMB18E1`) erőforrást igényel.
+- **Belső FIFO felépítés:** Két független, **256 elemű (256 soros), 33 bit széles** FWFT gyűrűpuffer (`TX FIFO` és `RX FIFO`), ahol minden sor felépítése: `Bit [32] = TLAST`, `Bit [31:16] = 2. Q8.8 elem`, `Bit [15:0] = 1. Q8.8 elem`.
+- **Méretezési indoklás és erőforrás-megvalósítás:** A maximális támogatott $N=16$ dimenzió esetén egy mátrix $16 \times 16 = 256$ elem = $128$ db 32 bites szó, így a teljes $A + B$ bemeneti mátrixpár ($256$ szó) egyben elfér a TX FIFO-ban, az RX FIFO pedig két teljes $16 \times 16$-os eredménymátrixot képes pufferelni. A két `sync_fifo` példány 0-ciklusos FWFT olvasással, Xilinx UG901 Simple Dual-Port **Distributed RAM (LUTRAM)** sablonnal valósul meg, megőrizve a szabad Block RAM csempéket a mátrixszorzó mag számára.
 - **Címdekódolás:** Szóhatáron, a `wb_adr_in(4 downto 2)` bitek alapján.
 
 | Relatív cím | `adr(4:2)` | Regiszter név | Hozzáférés | Reset érték | Leírás |

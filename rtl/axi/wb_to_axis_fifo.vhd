@@ -65,54 +65,38 @@ end entity wb_to_axis_fifo;
 
 architecture rtl of wb_to_axis_fifo is
 
-	constant FIFO_DEPTH : positive := 2**FIFO_DEPTH_LOG2;
-	constant FIFO_WIDTH : positive := DATA_WIDTH + 1; -- Bit [DATA_WIDTH] = TLAST
-
-	-- Circular buffer storage type (256 rows x 33 bits)
-	type fifo_mem_t is array (0 to FIFO_DEPTH-1) of std_logic_vector(FIFO_WIDTH-1 downto 0);
-
-	-- TX FIFO storage and pointers (CPU -> M_AXIS)
-	signal tx_mem      : fifo_mem_t := (others => (others => '0'));
-	signal tx_wr_ptr   : unsigned(FIFO_DEPTH_LOG2-1 downto 0) := (others => '0');
-	signal tx_rd_ptr   : unsigned(FIFO_DEPTH_LOG2-1 downto 0) := (others => '0');
-	signal tx_count    : unsigned(FIFO_DEPTH_LOG2 downto 0)   := (others => '0');
-	signal tx_empty    : std_logic;
-	signal tx_full     : std_logic;
-	signal tx_head     : std_logic_vector(FIFO_WIDTH-1 downto 0);
-	signal tx_push     : std_logic;
-	signal tx_pop      : std_logic;
-	signal tx_do_push  : std_logic;
-	signal tx_do_pop   : std_logic;
-	signal tx_mem_we   : std_logic;
-	signal tx_din      : std_logic_vector(FIFO_WIDTH-1 downto 0);
-	signal tx_flush    : std_logic;
-
-	-- RX FIFO storage and pointers (S_AXIS -> CPU)
-	signal rx_mem      : fifo_mem_t := (others => (others => '0'));
-	signal rx_wr_ptr   : unsigned(FIFO_DEPTH_LOG2-1 downto 0) := (others => '0');
-	signal rx_rd_ptr   : unsigned(FIFO_DEPTH_LOG2-1 downto 0) := (others => '0');
-	signal rx_count    : unsigned(FIFO_DEPTH_LOG2 downto 0)   := (others => '0');
-	signal rx_empty    : std_logic;
-	signal rx_full     : std_logic;
-	signal rx_head     : std_logic_vector(FIFO_WIDTH-1 downto 0);
-	signal rx_push     : std_logic;
-	signal rx_pop      : std_logic;
-	signal rx_do_push  : std_logic;
-	signal rx_do_pop   : std_logic;
-	signal rx_mem_we   : std_logic;
-	signal rx_din      : std_logic_vector(FIFO_WIDTH-1 downto 0);
-	signal rx_flush    : std_logic;
-
-	-- Wishbone control and readback registers
-	signal wb_valid     : std_logic;
-	signal wb_reg_sel   : std_logic_vector(2 downto 0);
-	signal wb_ack_reg   : std_logic := '0';
-	signal wb_rdata_reg : std_logic_vector(DATA_WIDTH-1 downto 0) := (others => '0');
-	signal fifo_sr      : std_logic_vector(31 downto 0);
-
-	-- Internal AXI4-Stream handshake signals
-	signal m_axis_tvalid_int : std_logic;
-	signal s_axis_tready_int : std_logic;
+    constant FIFO_WIDTH : positive := DATA_WIDTH + 1; -- Bit [DATA_WIDTH] = TLAST
+                                                                                                                             
+    -- TX FIFO interface signals (CPU -> M_AXIS)
+    signal tx_count    : std_logic_vector(FIFO_DEPTH_LOG2 downto 0);
+    signal tx_empty    : std_logic;
+    signal tx_full     : std_logic;
+    signal tx_push     : std_logic;
+    signal tx_pop      : std_logic;
+    signal tx_din      : std_logic_vector(FIFO_WIDTH-1 downto 0);
+    signal tx_dout     : std_logic_vector(FIFO_WIDTH-1 downto 0);
+    signal tx_flush    : std_logic;
+                                                                                                                            
+    -- RX FIFO interface signals (S_AXIS -> CPU)
+    signal rx_count    : std_logic_vector(FIFO_DEPTH_LOG2 downto 0);
+    signal rx_empty    : std_logic;
+    signal rx_full     : std_logic;
+    signal rx_push     : std_logic;
+    signal rx_pop      : std_logic;
+    signal rx_din      : std_logic_vector(FIFO_WIDTH-1 downto 0);
+    signal rx_dout     : std_logic_vector(FIFO_WIDTH-1 downto 0);
+    signal rx_flush    : std_logic;
+                                                                                                                            
+    -- Wishbone control and readback registers
+    signal wb_valid     : std_logic;
+    signal wb_reg_sel   : std_logic_vector(2 downto 0);
+    signal wb_ack_reg   : std_logic := '0';
+    signal wb_rdata_reg : std_logic_vector(DATA_WIDTH-1 downto 0) := (others => '0');
+    signal fifo_sr      : std_logic_vector(31 downto 0);
+                                                                                                                            
+    -- Internal AXI4-Stream handshake signals
+    signal m_axis_tvalid_int : std_logic;
+    signal s_axis_tready_int : std_logic;
 
 begin
 

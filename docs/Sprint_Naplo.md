@@ -439,11 +439,11 @@ A **Sprint 5 100%-ban sikeresen lezárult**:
 ---
 
 ## Sprint 6 – AXI4-Stream Interfészek és FIFO Adatút
-*Időszak: 2026. december · Státusz: 🔄 FOLYAMATBAN (Specifikáció rögzítve)*
+*Időszak: 2026. december · Státusz: 🔄 FOLYAMATBAN (RTL implementálva, szimuláció és integráció hátravan)*
 
 ### 1. Célkitűzés
 A nagytömegű mátrixadatok ($A, B \rightarrow C$) szállításához szükséges nagy sebességű, backpressure-tűrő adatátviteli csatorna kialakítása a `0xC000_7000` memóriatartományban:
-1. Memóriába képezett Wishbone $\leftrightarrow$ AXI4-Stream FIFO adapter (`rtl/axi/wb_to_axis_fifo.vhd`) specifikálása és VHDL megvalósítása.
+1. Újrafelhasználható, generikus szinkron FWFT gyűrűpuffer ([`rtl/axi/sync_fifo.vhd`](../rtl/axi/sync_fifo.vhd)) és memóriába képezett Wishbone $\leftrightarrow$ AXI4-Stream FIFO adapter ([`rtl/axi/wb_to_axis_fifo.vhd`](../rtl/axi/wb_to_axis_fifo.vhd)) specifikálása és VHDL megvalósítása.
 2. Két független, 256 soros × 33 bites szinkron gyűrűpuffer (TX FIFO $\rightarrow$ `M_AXIS`, `S_AXIS` $\rightarrow$ RX FIFO) kialakítása `TDATA[31:0]`, `TVALID`, `TREADY` és `TLAST` jelekkel.
 3. Önellenőrző loopback és backpressure testbench (`tb/tb_wb_to_axis_fifo.vhd`) írása, SoC integráció (`toplevel.vhd`, `0xC000_7000`), bare-metal C loopback verifikáció és Artix-7 szintézis.
 
@@ -457,7 +457,7 @@ A nagytömegű mátrixadatok ($A, B \rightarrow C$) szállításához szüksége
   - `Bit [31:16]`: 2. (páratlan) 16 bites Q8.8 mátrixelem ($x_{2k+1}$).
   - `Bit [15:0]`: 1. (páros) 16 bites Q8.8 mátrixelem ($x_{2k}$).
 - **Little-endian kompatibilitás:** Az RV32I memóriarendjével megegyezően a 4 bájtra igazított C `int16_t` mátrixtömbök közvetlenül 32 bites szavakként olvashatók/írhatók extra biteltolás nélkül.
-- **Méretezés és BRAM becslés:** $N=16$-os mátrix esetén $A+B = 256$ szó, $C = 128$ szó, így a teljes bemeneti adatpár egyben elfér a TX FIFO-ban. A két $256 \times 33$ bites FIFO együtt várhatóan kb. **1 db `RAMB36E1`** (2× `RAMB18E1`) csempét használ a rendelkezésre álló 14 szabad BRAM-ból.
+- **Méretezés és memória-megvalósítás:** $N=16$-os mátrix esetén $A+B = 256$ szó, $C = 128$ szó, így a teljes bemeneti adatpár egyben elfér a TX FIFO-ban. A két $256 \times 33$ bites FWFT gyűrűpuffer a kiszervezett [`rtl/axi/sync_fifo.vhd`](../rtl/axi/sync_fifo.vhd) modul két példányaként (Xilinx UG901 Simple Dual-Port **Distributed RAM / LUTRAM** sablonnal, memória-reset nélkül) kerül megvalósításra, támogatva az egyidejű push/pop műveletet és a 0-ciklusos FWFT kiolvasást. Így a 14 szabad `RAMB36E1` blokk teljes egészében megmarad a mátrixszorzó belső puffereinek.
 
 #### MMIO Regisztertérkép (`wb_adr_in(4 downto 2)`)
 
@@ -474,7 +474,7 @@ A nagytömegű mátrixadatok ($A, B \rightarrow C$) szállításához szüksége
 ### 3. Protokoll-invariánsok és VHDL Interfész Specifikáció (`rtl/axi/wb_to_axis_fifo.vhd`)
 
 1. **Wishbone B4 Slave:** Aktív magas szinkron `reset` (egyezve a `wb_to_axi4_lite_bridge.vhd`-val), determinisztikus 1 órajelciklusos `wb_ack_out`.
-2. **AXI4-Stream Master (`M_AXIS`):** Regiszterezett FWFT kimenet (1 szó/órajel maximális átvitel), `m_axis_tvalid` nem függ kombinációsan `m_axis_tready`-től; backpressure (`tvalid = '1'`, `tready = '0'`) alatt `tdata`/`tlast`/`tvalid` változatlan marad.
+2. **AXI4-Stream Master (`M_AXIS`):** FWFT (First-Word Fall-Through) kimenet 1 szó/órajel maximális átvitellel; `m_axis_tvalid` kizárólag a regiszterezett `count_reg` (`tx_empty`) és `reset` alapján áll elő (nem függ kombinációsan `m_axis_tready`-től); backpressure (`tvalid = '1'`, `tready = '0'`) alatt `tdata`/`tlast`/`tvalid` változatlan marad.
 3. **AXI4-Stream Slave (`S_AXIS`):** Reset alatt `s_axis_tready = '0'`, normál üzemben `not rx_full`; átvétel kizárólag `s_axis_tvalid = '1' and s_axis_tready = '1'` esetén.
 
 ```vhdl
@@ -515,7 +515,7 @@ end entity wb_to_axis_fifo;
 
 ### 4. Következő végrehajtási lépések (Sprint 6)
 - [x] MMIO regisztertérkép, FIFO méretezés és VHDL interfész specifikálása
-- [ ] `rtl/axi/wb_to_axis_fifo.vhd` implementálása
+- [x] `rtl/axi/sync_fifo.vhd` (generikus FWFT szinkron FIFO) és `rtl/axi/wb_to_axis_fifo.vhd` (Wishbone $\leftrightarrow$ AXI4-Stream adapter) RTL implementálása
 - [ ] `tb/tb_wb_to_axis_fifo.vhd` önellenőrző loopback + backpressure testbench és Vivado XSIM szimuláció
 - [ ] `toplevel.vhd` bővítése (`0xC000_7000`, ideiglenes AXI4-Stream loopback) + bare-metal C teszt (`software/axis_fifo_test/`) + Artix-7 szintézis
 

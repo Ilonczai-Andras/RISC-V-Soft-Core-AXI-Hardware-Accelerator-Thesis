@@ -35,6 +35,13 @@ python scripts/bin2hex.py vendor/potato/software/hello/hello_rom.bin vendor/pota
 Remove-Item vendor/potato/software/hello/*.o, vendor/potato/software/hello/*.elf, vendor/potato/software/hello/*.bin, vendor/potato/software/hello/*.map, vendor/potato/software/hello/*.coe, vendor/potato/software/hello/*.hex -ErrorAction SilentlyContinue
 ```
 
+### 3. Saját bare-metal tesztprogramok fordítása (`Makefile`)
+A saját tesztprogramok közvetlenül `make` paranccsal fordíthatók (`.elf`, `.bin`, `.hex`, `.coe` generálással):
+```powershell
+make -C software/timer_test
+make -C software/axi_ctrl_test
+```
+
 ### 4. Vivado projekt megnyitása
 ```powershell
 & "C:\Xilinx\Vivado\2023.2\bin\vivado.bat" .\vivado_project\potato_soc_thesis\potato_soc_thesis.xpr

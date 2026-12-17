@@ -106,9 +106,9 @@ Mivel a fejlesztés túlnyomó része otthon, fizikai FPGA hardver nélkül zajl
 * Hardveres szintézis és időzítés-ellenőrzés (Timing Check) Vivadóban Artix-7-re (`0 Errors, 0 Critical Warnings, 0 Latches`, 16.11% LUT).
 * **Mérföldkő:** A virtuális C program sikeresen konfigurálja és ellenőrzi a buszhídon keresztül az AXI regisztereket szimulációban; a top-level SoC szintetizálva.
 
-#### Sprint 6 (3 hét): AXI4-Stream interfészek tervezése (⏳ KÖVETKEZŐ LÉPÉS)
+#### Sprint 6 (3 hét): AXI4-Stream interfészek tervezése (🔄 FOLYAMATBAN)
 * VHDL AXI4-Stream Slave (bemenet) és Master (kimenet) modulok implementálása (TVALID, TREADY, TDATA, TLAST) a `rtl/axi/wb_to_axis_fifo.vhd` fájlban a `0xC000_7000` báziscímen.
-* Belső szinkron FIFO pufferek beillesztése a sebességkülönbségek és backpressure kivédésére.
+* Újrafelhasználható, generikus szinkron FWFT FIFO pufferek (`rtl/axi/sync_fifo.vhd`) beillesztése a sebességkülönbségek és backpressure kivédésére.
 * Interfész összekapcsolás a rendszerrel (Wishbone-ba képezett streaming FIFO portok).
 * Loopback tesztbench szimuláció: streaming adatátvitel ellenőrzése terhelés és stall állapotok mellett.
 * **Mérföldkő:** Az AXI-Stream adatút önálló szimulációban adatvesztés nélkül, maximális throughputtal közvetíti az adatokat.
