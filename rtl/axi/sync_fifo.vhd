@@ -105,3 +105,4 @@ begin
             end if;                                                                                                                                                                                          
         end if;                                                                                                                                                                                              
     end process ctrl_proc;
+end architecture rtl;
