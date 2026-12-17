@@ -195,6 +195,23 @@ architecture behaviour of toplevel is
 
 	signal system_aresetn    : std_logic;
 
+	-- Accelerator AXI4-Stream FIFO signals:
+	signal axis_fifo_dat_out : std_logic_vector(31 downto 0);
+	signal axis_fifo_ack_out : std_logic;
+	signal axis_fifo_cyc_in  : std_logic;
+	signal axis_fifo_stb_in  : std_logic;
+
+	-- AXI4-Stream bus signals:
+	signal axis_tx_tdata     : std_logic_vector(31 downto 0);
+	signal axis_tx_tvalid    : std_logic;
+	signal axis_tx_tready    : std_logic;
+	signal axis_tx_tlast     : std_logic;
+
+	signal axis_rx_tdata     : std_logic_vector(31 downto 0);
+	signal axis_rx_tvalid    : std_logic;
+	signal axis_rx_tready    : std_logic;
+	signal axis_rx_tlast     : std_logic;
+
 	-- Main memory signals:
 	signal main_memory_adr_in  : std_logic_vector(16 downto 0);
 	signal main_memory_dat_in  : std_logic_vector(31 downto 0);
@@ -210,7 +227,7 @@ architecture behaviour of toplevel is
 		PERIPHERAL_TIMER0, PERIPHERAL_TIMER1,
 		PERIPHERAL_UART0, PERIPHERAL_UART1, PERIPHERAL_GPIO,
 		PERIPHERAL_AEE_ROM, PERIPHERAL_AEE_RAM, PERIPHERAL_INTERCON,
-		PERIPHERAL_MAIN_MEMORY, PERIPHERAL_ACCEL_CTRL, PERIPHERAL_ERROR, PERIPHERAL_NONE);
+		PERIPHERAL_MAIN_MEMORY, PERIPHERAL_ACCEL_CTRL,PERIPHERAL_AXIS_FIFO, PERIPHERAL_ERROR, PERIPHERAL_NONE);
 	signal intercon_peripheral : intercon_peripheral_type := PERIPHERAL_NONE;
 
 	-- Interconnect address decoder state:
@@ -258,6 +275,8 @@ begin
 									intercon_peripheral <= PERIPHERAL_INTERCON;
 								when x"6" =>
                                     intercon_peripheral <= PERIPHERAL_ACCEL_CTRL; -- 0xC000_6000 base
+								when x"7" =>
+                                    intercon_peripheral <= PERIPHERAL_AXIS_FIFO; -- 0xC000_7000 base
 								when others => -- Invalid address - delegated to the error peripheral
 									intercon_peripheral <= PERIPHERAL_ERROR;
 							end case;
@@ -289,7 +308,8 @@ begin
 		gpio_ack_out, gpio_dat_out,
 		intercon_ack_out, intercon_dat_out, error_ack_out,
 		aee_rom_ack_out, aee_rom_dat_out, aee_ram_ack_out, aee_ram_dat_out,
-		main_memory_ack_out, main_memory_dat_out, accel_ctrl_ack_out, accel_ctrl_dat_out)
+		main_memory_ack_out, main_memory_dat_out, accel_ctrl_ack_out, accel_ctrl_dat_out,
+		axis_fifo_ack_out, axis_fifo_dat_out)
 	begin
 		case intercon_peripheral is
 			when PERIPHERAL_TIMER0 =>
@@ -323,8 +343,11 @@ begin
 				processor_ack_in <= main_memory_ack_out;
 				processor_dat_in <= main_memory_dat_out;
 			when PERIPHERAL_ACCEL_CTRL =>
-                    processor_ack_in <= accel_ctrl_ack_out;
-                    processor_dat_in <= accel_ctrl_dat_out;
+				processor_ack_in <= accel_ctrl_ack_out;
+				processor_dat_in <= accel_ctrl_dat_out;
+			when PERIPHERAL_AXIS_FIFO =>
+				processor_ack_in <= axis_fifo_ack_out;                                                                                                                                                       
+                processor_dat_in <= axis_fifo_dat_out;
 			when PERIPHERAL_NONE =>
 				processor_ack_in <= '0';
 				processor_dat_in <= (others => '0');
@@ -653,5 +676,47 @@ begin
 			accel_cycles_in  => accel_cycles,
 			irq_out          => accel_irq
 		);
+	
+	-- =========================================================================
+	-- Hardware Accelerator Subsystem: Wishbone <-> AXI4-Stream FIFO (0xC000_7000)
+	-- =========================================================================
+	axis_fifo_cyc_in <= processor_cyc_out when intercon_peripheral = PERIPHERAL_AXIS_FIFO else '0';
+	axis_fifo_stb_in <= processor_stb_out when intercon_peripheral = PERIPHERAL_AXIS_FIFO else '0';
+
+	wb_to_axis_fifo_inst: entity work.wb_to_axis_fifo
+		generic map(                                                                                                                                                                                         
+			ADDR_WIDTH      => 32,                                                                                                                                                                           
+			DATA_WIDTH      => 32,                                                                                                                                                                           
+			FIFO_DEPTH_LOG2 => 8                                                                                                                                                                             
+		)                                                                                                                                                                                                    
+		port map(                                                                                                                                                                                            
+			clk            => system_clk,                                                                                                                                                                    
+			reset          => reset,                                                                                                                                                                         
+
+			wb_adr_in      => processor_adr_out,                                                                                                                                                             
+			wb_sel_in      => processor_sel_out,                                                                                                                                                             
+			wb_cyc_in      => axis_fifo_cyc_in,                                                                                                                                                              
+			wb_stb_in      => axis_fifo_stb_in,                                                                                                                                                              
+			wb_we_in       => processor_we_out,                                                                                                                                                              
+			wb_dat_in      => processor_dat_out,                                                                                                                                                             
+			wb_dat_out     => axis_fifo_dat_out,                                                                                                                                                             
+			wb_ack_out     => axis_fifo_ack_out,                                                                                                                                                             
+
+			m_axis_tdata   => axis_tx_tdata,                                                                                                                                                                 
+			m_axis_tvalid  => axis_tx_tvalid,                                                                                                                                                                
+			m_axis_tready  => axis_tx_tready,                                                                                                                                                                
+			m_axis_tlast   => axis_tx_tlast,                                                                                                                                                                 
+
+			s_axis_tdata   => axis_rx_tdata,                                                                                                                                                                 
+			s_axis_tvalid  => axis_rx_tvalid,                                                                                                                                                                
+			s_axis_tready  => axis_rx_tready,                                                                                                                                                                
+			s_axis_tlast   => axis_rx_tlast                                                                                                                                                                  
+		);                                                                                                                                                                                                   
+
+	-- Temporary AXI4-Stream loopback for Sprint 6 SoC verification
+	axis_rx_tdata  <= axis_tx_tdata;
+	axis_rx_tvalid <= axis_tx_tvalid;
+	axis_rx_tlast  <= axis_tx_tlast;
+	axis_tx_tready <= axis_rx_tready;
 
 end architecture behaviour;
